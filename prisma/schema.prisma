@@ -1,0 +1,217 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Profile {
+  id          String        @id @default(cuid())
+  user_id     String        @unique
+  first_name  String
+  last_name   String
+  role        UserRole
+  created_at  DateTime      @default(now())
+  updated_at  DateTime      @updatedAt
+  assignments Assignment[]
+  enrollments Enrollment[]
+  questions   Question[]
+  attempts    TestAttempt[]
+  tests       Test[]
+
+  @@map("profiles")
+}
+
+model Class {
+  id          String       @id @default(cuid())
+  name        String
+  subjects    String[]
+  created_at  DateTime     @default(now())
+  assignments Assignment[]
+  sections    Section[]
+
+  @@map("classes")
+}
+
+model Section {
+  id          String       @id @default(cuid())
+  name        String
+  grade       String
+  class_id    String
+  created_at  DateTime     @default(now())
+  assignments Assignment[]
+  enrollments Enrollment[]
+  class       Class        @relation(fields: [class_id], references: [id], onDelete: Cascade)
+
+  @@map("sections")
+}
+
+model Assignment {
+  id           String     @id @default(cuid())
+  class_id     String
+  section_id   String
+  subject_name String
+  subjects     String[]   @default([])
+  teacher_id   String
+  created_at   DateTime   @default(now())
+  class        Class      @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  section      Section    @relation(fields: [section_id], references: [id], onDelete: Cascade)
+  teacher      Profile    @relation(fields: [teacher_id], references: [user_id], onDelete: Cascade)
+  questions    Question[]
+  tests        Test[]
+
+  @@index([teacher_id])
+  @@index([section_id])
+  @@map("assignments")
+}
+
+model Enrollment {
+  id          String   @id @default(cuid())
+  section_id  String
+  student_id  String
+  enrolled_at DateTime @default(now())
+  section     Section  @relation(fields: [section_id], references: [id], onDelete: Cascade)
+  student     Profile  @relation(fields: [student_id], references: [user_id], onDelete: Cascade)
+
+  @@unique([section_id, student_id])
+  @@index([student_id])
+  @@index([section_id])
+  @@map("enrollments")
+}
+
+model Question {
+  id             String         @id @default(cuid())
+  text           String
+  type           QuestionType
+  options        Json?
+  correct_answer String
+  points         Int
+  tags           String[]
+  difficulty     String         @default("MEDIUM")
+  explanation    String?
+  assignment_id  String
+  created_by     String
+  created_at     DateTime       @default(now())
+  updated_at     DateTime       @updatedAt
+  subject        String         @default("General")
+  answers        Answer[]
+  assignment     Assignment     @relation(fields: [assignment_id], references: [id], onDelete: Cascade)
+  creator        Profile        @relation(fields: [created_by], references: [user_id], onDelete: Cascade)
+  test_questions TestQuestion[]
+
+  @@index([created_by])
+  @@index([type])
+  @@index([subject])
+  @@index([assignment_id])
+  @@map("questions")
+}
+
+model Test {
+  id            String         @id @default(cuid())
+  title         String
+  description   String?
+  duration      Int
+  assignment_id String
+  subjects      String[]       @default([])
+  status        TestStatus     @default(DRAFT)
+  window_start  DateTime?
+  window_end    DateTime?
+  settings      Json           @default("{\"shuffle_options\": false, \"shuffle_questions\": false}")
+  marking_scheme Json          @default("{\"correct\": 4, \"incorrect\": -1, \"unanswered\": 0}")
+  created_by    String
+  created_at    DateTime       @default(now())
+  updated_at    DateTime       @updatedAt
+  attempts      TestAttempt[]
+  questions     TestQuestion[]
+  assignment    Assignment     @relation(fields: [assignment_id], references: [id], onDelete: Cascade)
+  creator       Profile        @relation(fields: [created_by], references: [user_id], onDelete: Cascade)
+
+  @@index([assignment_id])
+  @@index([created_by])
+  @@index([status])
+  @@map("tests")
+}
+
+model TestQuestion {
+  id          String   @id @default(cuid())
+  test_id     String
+  question_id String
+  points      Int
+  order_index Int
+  question    Question @relation(fields: [question_id], references: [id], onDelete: Cascade)
+  test        Test     @relation(fields: [test_id], references: [id], onDelete: Cascade)
+
+  @@unique([test_id, question_id])
+  @@index([test_id])
+  @@index([question_id])
+  @@map("test_questions")
+}
+
+model TestAttempt {
+  id           String        @id @default(cuid())
+  test_id      String
+  student_id   String
+  started_at   DateTime      @default(now())
+  submitted_at DateTime?
+  status       AttemptStatus @default(IN_PROGRESS)
+  total_score  Int           @default(0)
+  time_spent   Int?
+  served_order Json?
+  created_at   DateTime      @default(now())
+  updated_at   DateTime      @updatedAt
+  answers      Answer[]
+  student      Profile       @relation(fields: [student_id], references: [user_id], onDelete: Cascade)
+  test         Test          @relation(fields: [test_id], references: [id], onDelete: Cascade)
+
+  @@index([test_id])
+  @@index([student_id])
+  @@index([status])
+  @@map("test_attempts")
+}
+
+model Answer {
+  id          String      @id @default(cuid())
+  attempt_id  String
+  question_id String
+  answer      String?
+  is_correct  Boolean?
+  points      Int         @default(0)
+  feedback    String?
+  graded_at   DateTime?
+  created_at  DateTime    @default(now())
+  updated_at  DateTime    @updatedAt
+  attempt     TestAttempt @relation(fields: [attempt_id], references: [id], onDelete: Cascade)
+  question    Question    @relation(fields: [question_id], references: [id], onDelete: Cascade)
+
+  @@unique([attempt_id, question_id])
+  @@index([attempt_id])
+  @@index([question_id])
+  @@map("answers")
+}
+
+enum UserRole {
+  STUDENT
+  TEACHER
+  ADMIN
+}
+
+enum QuestionType {
+  MCQ
+  SHORT_ANSWER
+  TRUE_FALSE
+}
+
+enum TestStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+}
